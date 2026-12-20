@@ -11,6 +11,7 @@ import { AU_KM, bodyPosAU } from '../physics/ephemeris';
 import { orientation } from '../physics/rotation';
 import { createMoonSystem, type MoonBody, type MoonSystem } from './bodies/moons';
 import { setupLivingEarth } from './bodies/earth/living-earth';
+import { createGiantWeather } from './bodies/giant-weather';
 import { basisToScene } from './bodies/orient';
 import { createRings, ringProfileTexture, type RingUniforms, type Rings } from './bodies/rings';
 import { eclipseUniforms, type EclipseUniforms } from './bodies/eclipse';
@@ -70,6 +71,7 @@ export interface Planet extends PlanetInfo {
   light: BodyLight;
   au: number;        // current heliocentric distance
   eqKm: number;      // equatorial radius
+  weather?: ReturnType<typeof createGiantWeather>;
   clouds?: Mesh;
   moonLight?: PointLight;
   /** the Moon's shadow on Earth */
@@ -138,6 +140,7 @@ export function createPlanets(scene: Scene, exposure: Exposure): Planets {
       tiltG.add(rings.mesh);
     }
     if (!isEarth) patchSurface(mat, { sun: sunU, light, limb: look.limb, rings: rings?.uniforms });
+    const weather = createGiantWeather(b.name, mat);
     if (look.rim) {
       const shell = new Mesh(sphere, atmosphereMaterial(sunU, light, ...look.rim));
       shell.scale.setScalar(look.rings || look.limb ? 1.012 : 1.025);
@@ -150,7 +153,7 @@ export function createPlanets(scene: Scene, exposure: Exposure): Planets {
     group.add(marker);
 
     const eqKm = b.radiusKm / Math.cbrt(1 - b.flattening);
-    return { ...b, light, group, tiltG, mesh, rings, moonSystem: createMoonSystem(b.name, group, sunU, exposure), marker, au: 0, eqKm };
+    return { ...b, light, group, tiltG, mesh, rings, weather, moonSystem: createMoonSystem(b.name, group, sunU, exposure), marker, au: 0, eqKm };
   });
   const byName: Record<string, Planet> = Object.fromEntries(list.map(p => [p.name, p]));
   const updateEarth = setupEarth(scene, byName.Earth, sunU);
@@ -201,6 +204,7 @@ export function createPlanets(scene: Scene, exposure: Exposure): Planets {
 
       // true-scale marker: a dot while the planet is sub-pixel, gone once it resolves
       const px = eq / Math.max(camera.position.distanceTo(p.group.position), 1e-9) * pxPerUnit;
+      p.weather?.(d, px);
       const fade = Math.min(1, Math.max(0, (4 - px) / 2.5));
       p.marker.visible = trueScale && fade > 0;
       // Unresolved disks are navigation aids. Compress the flux range to keep

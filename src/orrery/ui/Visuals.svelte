@@ -5,6 +5,7 @@
   const options: { key: keyof ReturnType<typeof visuals.get>; label: string }[] = [
     { key: 'livingEarth', label: 'Living Earth' },
     { key: 'moonSurfaces', label: 'Moon surfaces' },
+    { key: 'giantWeather', label: 'Gas giant weather' },
   ];
 
   let root = $state<HTMLDivElement>();
