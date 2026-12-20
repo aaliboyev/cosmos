@@ -16,6 +16,7 @@
     ['Planet, Sun and Moon maps', 'Solar System Scope, CC BY 4.0'],
     ['Earth', 'NASA Blue Marble; relief, specular and clouds from the three.js examples (MIT)'],
     ['Pluto', 'NASA/JHUAPL/SwRI New Horizons, via USGS'],
+    ['Moon surfaces', 'NASA/JPL-Caltech, USGS Astrogeology, T. Becker and colleagues (Galileo and Voyager), Cassini Team/SSI, T. Roatsch, E. Kersten, A. Hoffmeister and M. Wählisch (Cassini), P. Schenk/LPI (Triton), NASA/JHUAPL/SwRI (Charon)'],
     ['Constellations', 'd3-celestial by Olaf Frohn, BSD-3-Clause'],
   ];
 </script>

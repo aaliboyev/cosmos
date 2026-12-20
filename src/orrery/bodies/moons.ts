@@ -11,7 +11,9 @@ import { lunarPosKm } from '../../physics/moon';
 import { moonPosKm, moonsOf, orbitPointKm, type MoonElements } from '../../physics/moons';
 import { CAMERA_GLSL, bodyLight, solarIrradiance, type BodyLight, type Exposure } from '../real-light';
 import { AU_SCENE, eclipticToScene } from '../scale';
+import { visuals } from '../visuals';
 import { eclipseUniforms, type EclipseUniforms } from './eclipse';
+import { moonSurface } from './moon-surfaces';
 import { atmosphereMaterial, patchSurface } from './surface';
 import moonMapUrl from '../../assets/planets/moon.webp';
 
@@ -70,6 +72,8 @@ export function createMoonSystem(parent: string, group: Group, sun: { value: Vec
   const elements = moonsOf(parent);
   moonMap ??= (() => { const t = new TextureLoader().load(moonMapUrl); t.colorSpace = SRGBColorSpace; t.anisotropy = 4; return t; })();
   const layout = LAYOUT[parent];
+  const surfaces: ((enabled: boolean) => void)[] = [];
+  let mapped = false;
 
   const spheres: MoonBody[] = SPHERE_MOONS.filter(m => m.parent === parent).map(info => {
     const el = elements.find(e => e.name === info.name) ?? null;
@@ -91,6 +95,14 @@ export function createMoonSystem(parent: string, group: Group, sun: { value: Vec
       const haze = new Mesh(sphereGeo, atmosphereMaterial(sun, light, '#e0a050', 1.1, 2, eclipse));
       haze.scale.setScalar(1.08);
       mesh.add(haze);
+      surfaces.push(enabled => {
+        haze.material.defines.CAMERA_RELATIVE_RIM = enabled;
+        haze.material.needsUpdate = true;
+      });
+    }
+    if (el && info.locked) {
+      const surface = moonSurface(el, mesh, sun);
+      if (surface) surfaces.push(surface);
     }
 
     let orbit: LineLoop | null = null, orbitKm: Float32Array | null = null;
@@ -144,6 +156,11 @@ export function createMoonSystem(parent: string, group: Group, sun: { value: Vec
   }
 
   function update(jd: number, T: number, planetPos: Vector3, parentAU: Vector3, parentR: number, parentVisEq: number, trueScale: boolean, showOrbits: boolean) {
+    const enabled = visuals.get().moonSurfaces;
+    if (enabled !== mapped) {
+      mapped = enabled;
+      for (const setSurface of surfaces) setSurface(enabled);
+    }
     for (const m of spheres) {
       if (m.elements) moonPosKm(m.elements, jd, km);
       else { const l = lunarPosKm(T); km.x = l.x; km.y = l.y; km.z = l.z; }

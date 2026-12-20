@@ -205,6 +205,9 @@ positions against JPL Horizons.
   the three.js examples (MIT).
 - Pluto: NASA/JHUAPL/SwRI New Horizons global mosaic via USGS Astrogeology
   (public domain).
+- Optional moon surfaces: Galileo, Voyager, Cassini and New Horizons.
+  See the [moon imagery credits](src/assets/moons/README.md) for the
+  source maps, authors, reuse terms, projections and coverage gaps.
 - Satellite elements and sizes: NASA/JPL-Caltech Solar System Dynamics.
 - Rotation models: IAU Working Group on Cartographic Coordinates and
   Rotational Elements (Archinal et al. 2018).

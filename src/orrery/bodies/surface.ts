@@ -117,11 +117,21 @@ export function atmosphereMaterial(sun: { value: Vector3 }, light: BodyLight, co
       #include <logdepthbuf_pars_vertex>
       varying vec3 vWPos;
       varying vec3 vWNormal;
+      #ifdef CAMERA_RELATIVE_RIM
+        varying vec3 vEye;
+      #endif
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWPos = wp.xyz;
         vWNormal = normalize(mat3(modelMatrix) * normal);
-        gl_Position = projectionMatrix * viewMatrix * wp;
+        #ifdef CAMERA_RELATIVE_RIM
+          // Titan at true scale loses much of its radius to world-space rounding.
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vEye = -mv.xyz * mat3(viewMatrix);
+          gl_Position = projectionMatrix * mv;
+        #else
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        #endif
         #include <logdepthbuf_vertex>
       }`,
     fragmentShader: /* glsl */`
@@ -134,10 +144,17 @@ export function atmosphereMaterial(sun: { value: Vector3 }, light: BodyLight, co
       uniform float uStrength, uPower;
       varying vec3 vWPos;
       varying vec3 vWNormal;
+      #ifdef CAMERA_RELATIVE_RIM
+        varying vec3 vEye;
+      #endif
       void main() {
         #include <logdepthbuf_fragment>
         vec3 N = normalize(vWNormal);
-        vec3 V = normalize(cameraPosition - vWPos);
+        #ifdef CAMERA_RELATIVE_RIM
+          vec3 V = normalize(vEye);
+        #else
+          vec3 V = normalize(cameraPosition - vWPos);
+        #endif
         vec3 L = uExposure > 0.0 ? uToSun : normalize(uSun - vWPos);
         float rim = pow(1.0 - max(dot(N, V), 0.0), uPower);
         float day = smoothstep(-0.25, 0.4, dot(N, L));
