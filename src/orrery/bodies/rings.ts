@@ -8,6 +8,7 @@ import {
 } from 'three';
 import { CAMERA_GLSL, type BodyLight } from '../real-light';
 import type { RingSystem } from '../../data/rings';
+import { ringlets } from './ringlets';
 
 const PROFILE_W = 4096;
 
@@ -74,10 +75,19 @@ export function createRings(sys: RingSystem, uniforms: RingUniforms): Rings {
       #include <common>
       #include <logdepthbuf_pars_vertex>
       varying vec3 vWPos;
+      #ifdef RING_DETAIL
+        varying vec3 vLocal;
+        uniform float uClose;
+      #endif
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWPos = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
+        #ifdef RING_DETAIL
+          vLocal = position;
+          // modelViewMatrix performs the large translation in double precision.
+          gl_Position = mix(gl_Position, projectionMatrix * modelViewMatrix * vec4(position, 1.0), uClose);
+        #endif
         #include <logdepthbuf_vertex>
       }`,
     fragmentShader: /* glsl */`
@@ -90,19 +100,58 @@ export function createRings(sys: RingSystem, uniforms: RingUniforms): Rings {
       uniform vec3 uSun, uCenter, uNormal, uTint;
       uniform float uInner, uOuter, uPlanetR, uGain;
       varying vec3 vWPos;
+      #ifdef RING_DETAIL
+        varying vec3 vLocal;
+        uniform vec3 uEyeKm, uLight;
+        uniform mat4 modelMatrix;
+        uniform vec2 uSpin;
+        uniform sampler2D uGrain;
+        uniform float uClose, uIce;
+        ${ringlets}
+      #endif
       void main() {
         #include <logdepthbuf_fragment>
         vec3 rel = vWPos - uCenter;
         float r = length(rel);
+        #ifdef RING_DETAIL
+          vec3 localKm = vLocal * ${sys.planetRadiusKm.toFixed(1)};
+          vec3 toEye = uEyeKm - localKm;
+          float distanceKm = length(toEye);
+          float rKm = length(localKm.xz);
+          rel = mix(rel, mat3(modelMatrix) * vLocal, uClose);
+          r = length(rel);
+          vec3 V = normalize(mix(cameraPosition - vWPos, mat3(modelMatrix) * toEye / ${sys.planetRadiusKm.toFixed(1)}, uClose));
+          vec3 L = normalize(mix(normalize(uSun - vWPos), normalize(mat3(modelMatrix) * uLight), uClose));
+        #else
+          vec3 V = normalize(cameraPosition - vWPos);
+          vec3 L = normalize(uSun - vWPos);
+        #endif
         float s = (r - uInner) / (uOuter - uInner);
         if (s < 0.0 || s > 1.0) discard;
         vec4 prof = texture2D(uProfile, vec2(s, 0.5));
+        #ifdef RING_DETAIL
+          float detail = uClose * (1.0 - smoothstep(10000.0, 94000.0, distanceKm));
+          float variation = structure(rKm, localKm.xz, uSpin) * detail;
+          // A co-orbiting bed of unresolved grains bridges the smooth
+          // sheet and the individually shaded, shearing lanes.
+          vec2 p = mat2(uSpin.x, uSpin.y, -uSpin.y, uSpin.x) * localKm.xz;
+          float grain = texture2D(uGrain, p / 1550.0).r + texture2D(uGrain, p / 280.0).r - 1.0;
+          variation += uIce * (1.0 - smoothstep(800.0, 4800.0, distanceKm)) * 0.78 * grain;
+          prof.g = pow(prof.g, max(0.05, 1.0 + variation));
+          prof.r *= 1.0 + 0.32 * variation;
+        #endif
         float T0 = max(prof.g, 1e-4);
-        vec3 V = normalize(cameraPosition - vWPos);
-        vec3 L = uExposure > 0.0 ? uToSun : normalize(uSun - vWPos);
+        if (uExposure > 0.0) L = uToSun;
         float muV = max(abs(dot(V, uNormal)), 0.015);
         float muS = max(abs(dot(L, uNormal)), 0.002);
         float alpha = 1.0 - pow(T0, 1.0 / muV);
+        #ifdef RING_DETAIL
+          // Retain unresolved dust under the coarser ice, then let the
+          // individual bodies take over completely as the eye crosses.
+          float resolved = 0.36 * (1.0 - smoothstep(280.0, 1820.0, distanceKm))
+                         + 0.64 * (1.0 - smoothstep(60.0, 315.0, distanceKm));
+          alpha *= 1.0 - uIce * resolved;
+        #endif
         if (alpha < 0.003) discard;
         // Lommel–Seeliger reflection off the lit face; single-scattered diffuse
         // transmission through to the unlit face (thin parts glow, the B ring stays dark)

@@ -11,6 +11,7 @@ import { createOrbits } from './orbits';
 import { createPlanets, type Planet } from './planets';
 import { createShadowCones, type ShadowBody } from './shadows';
 import { systemSpan } from './bodies/moons';
+import { saturnDetail } from './bodies/saturn-detail';
 import { eclipticToScene, isTrueScale } from './scale';
 import { createStage } from '../shared/renderer';
 import { createSky } from '../shared/sky/sky';
@@ -54,6 +55,8 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
     ...planets.list.map(p => ({ position: p.group.position, radius: () => p.mesh.scale.x, light: p.light })),
     ...planets.moonBodies.map(m => ({ position: m.world, radius: () => m.mesh.scale.x, light: m.light })),
   ];
+  const saturn = planets.byName.Saturn;
+  const updateRings = saturnDetail(saturn.rings!, saturn.tiltG.quaternion);
   const orbits = createOrbits(scene);
   const belt = createBelt(scene, meter.exposure);
   const trails = createTrails(scene, () => renderer.getPixelRatio());
@@ -192,6 +195,7 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
       : planets.byName[body.name].au.toFixed(3) + ' AU');
 
     if (draw) {
+      updateRings(camera, time, speed, dt);
       sky.update(camera);
       constellations.update(camera);
       labels.update(camera, now);
