@@ -6,6 +6,8 @@ import { MOON_COUNTS, SPHERE_MOONS } from '../data/satellites';
 import { findEclipses } from '../physics/eclipses';
 import type { Vec3 } from '../physics/ephemeris';
 import { createCameraState, type CameraMode } from '../shared/camera';
+import { ENCKE } from './sky/encke';
+import { visuals } from './visuals';
 import { store } from '../shared/store';
 
 export const SPEEDS: readonly { label: string; mult: number }[] = [
@@ -42,6 +44,7 @@ const BODY_BY_NAME: Record<string, BodyInfo> = Object.fromEntries(
 
 export const actions = {
   select(name: string | null) {
+    if (name === ENCKE.name && visuals.get().skyDetail) { selected.set(ENCKE); return; }
     selected.set(name ? BODY_BY_NAME[name] ?? null : null);
   },
   /** Select the body and fly to it — again, if it is already selected. */

@@ -8,6 +8,7 @@
     { key: 'giantWeather', label: 'Gas giant weather' },
     { key: 'ringDetail', label: 'Saturn ring detail' },
     { key: 'solarActivity', label: 'Solar activity' },
+    { key: 'skyDetail', label: 'Comets and deep sky' },
   ];
 
   let root = $state<HTMLDivElement>();

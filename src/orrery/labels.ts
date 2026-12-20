@@ -12,6 +12,7 @@ export interface LabelAnchor {
   /** displayed radius in scene units; the label sits just above the disk */
   radius?: () => number;
   dwarf?: boolean;
+  enabled?: () => boolean;
   /** parent planet, for moons */
   parent?: string;
 }
@@ -68,6 +69,7 @@ export function createLabels(anchors: LabelAnchor[], onClick: (name: string) => 
       order.length = 0;
       for (const it of items) {
         const a = it.a;
+        if (a.enabled && !a.enabled()) { hide(it); continue; }
         if (a.parent && a.parent !== system) { hide(it); continue; }
         v.copy(a.position).project(camera);
         if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) { hide(it); continue; }

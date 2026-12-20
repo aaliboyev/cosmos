@@ -1,14 +1,17 @@
 /* Small bodies (main belt, Hungarias, Hildas, Trojans, Kuiper belt) solved on the GPU from
    their elements every frame, so any sim date puts each one where its orbit says. */
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, Points, ShaderMaterial, SRGBColorSpace, Vector3, type Scene } from 'three';
-import { Group, generatePopulation } from '../physics/belt';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, Group as RockGroup, Points, ShaderMaterial, SRGBColorSpace, Vector3, type PerspectiveCamera, type Scene } from 'three';
+import { DEFAULT_COUNTS, Group, generatePopulation } from '../physics/belt';
 import { julianDate } from '../physics/time';
 import { CAMERA_GLSL, type Exposure } from './real-light';
-import { AU_SCENE, DIST_POW, isTrueScale } from './scale';
+import { AU_SCENE, DIST_POW, isTrueScale, trueRadius } from './scale';
+import { createRocks, RESOLVE_PX, ROCK_KM, ROCK_RADIUS, ROCK_SIZE } from './sky/rocks';
+import { visuals } from './visuals';
 
 export interface Belt {
   /** `time`: sim time (ms UTC); `sunPos`: Sun's scene position. */
   update(time: number, sunPos: Vector3): void;
+  draw(camera: PerspectiveCamera, height: number): void;
   setVisible(on: boolean): void;
 }
 
@@ -36,6 +39,7 @@ uniform float uPxPerRad;    // viewport pixels per radian
 uniform float uPixelRatio;
 uniform float uWorldSize;
 uniform float uExposure;
+uniform float uRockRadius;
 varying vec3 vColor;
 varying float vFade;
 
@@ -69,6 +73,9 @@ void main() {
   float phase = dot(normalize(uSun - p), normalize(cameraPosition - p));
   vFade = mix(0.55, 1.0, 0.5 + 0.5 * phase) * clamp(0.6 + 0.2 * aSize, 0.6, 1.2) * density;
   vColor = uExposure > 0.0 ? aTint / (r * r) : aTint;
+  // The same size threshold as the resolved meshes. Main belt is first in the buffer.
+  if (uRockRadius > 0.0 && gl_VertexID < ${DEFAULT_COUNTS.main} && aSize >= ${ROCK_SIZE}
+      && length(mv.xyz) * ${RESOLVE_PX.toFixed(1)} <= 2.0 * uRockRadius * aSize * uPxPerRad) vFade = 0.0;
 }`;
 
 const fragmentShader = /* glsl */ `
@@ -114,6 +121,7 @@ export function createBelt(scene: Scene, exposure: Exposure): Belt {
     uWorldSize: { value: 0.07 },
     uGain: { value: 0.7 },
     uExposure: exposure,
+    uRockRadius: { value: 0 },
   };
   const points = new Points(geo, new ShaderMaterial({
     uniforms, vertexShader, fragmentShader,
@@ -130,11 +138,23 @@ export function createBelt(scene: Scene, exposure: Exposure): Belt {
     uniforms.uPixelRatio.value = renderer.getPixelRatio();
   };
 
+  const resolved = new RockGroup();
+  scene.add(resolved);
+  let drawRocks: ReturnType<typeof createRocks> | undefined;
+  let epoch = 0;
   return {
     update(time, sunPos) {
+      epoch = time;
       uniforms.uDays.value = julianDate(time) - 2451545.0;
       uniforms.uTrueScale.value = isTrueScale() ? 1 : 0;
       uniforms.uSun.value.copy(sunPos);
+    },
+    draw(camera, height) {
+      resolved.visible = points.visible && visuals.get().skyDetail;
+      uniforms.uRockRadius.value = resolved.visible ? (isTrueScale() ? trueRadius(ROCK_KM) : ROCK_RADIUS) : 0;
+      if (!resolved.visible) return;
+      drawRocks ??= createRocks(resolved, pop, tints, exposure);
+      drawRocks(camera, epoch, uniforms.uSun.value, height);
     },
     setVisible(on) { points.visible = on; },
   };

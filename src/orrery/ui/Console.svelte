@@ -1,6 +1,8 @@
 <script lang="ts">
   import { PAUSED_IDX, SPEEDS, actions, activeEvent, cameraMode, sim, toggles, type Toggles } from '../state';
   import { EVENTS, type SkyEvent } from '../../data/events';
+  import { ENCKE_EVENT } from '../sky/encke';
+  import { visuals } from '../visuals';
   import Button from '../../ui/common/Button.svelte';
   import ConsoleBar from '../../ui/common/ConsoleBar.svelte';
   import Segmented from '../../ui/common/Segmented.svelte';
@@ -44,6 +46,7 @@
     time.jump(draftMs);
     picking = false;
   }
+  const events = $derived($visuals.skyDetail ? [...EVENTS, ENCKE_EVENT].sort((a, b) => a.time.localeCompare(b.time)) : EVENTS);
   let listing = $state(false);
   function openEvent(ev: SkyEvent) {
     actions.showEvent(ev);
@@ -95,7 +98,7 @@
         <div class="picker events" role="dialog" aria-label="Notable events">
           <span class="head">Notable events</span>
           <ul>
-            {#each EVENTS as ev}
+            {#each events as ev}
               <li>
                 <button type="button" class:on={$activeEvent?.id === ev.id} onclick={() => openEvent(ev)}>
                   <span class="d">{ev.time.slice(0, 10)}</span>

@@ -16,6 +16,8 @@ import { eclipticToScene, isTrueScale } from './scale';
 import { createStage } from '../shared/renderer';
 import { createSky } from '../shared/sky/sky';
 import { orreryUnits } from './rig-units';
+import { createSkyDetail } from './sky/detail';
+import { ENCKE } from './sky/encke';
 import { createConstellations } from './sky/constellations';
 import { PAUSED_IDX, SPEEDS, actions, camera as cameraState, focusView, selected, selectedDistance, sim, toggles, type Toggles } from './state';
 import type { Director } from './director';
@@ -85,11 +87,15 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
     })),
     ...planets.moonBodies.map(m => ({ name: m.name, position: m.world, radius: () => m.mesh.scale.x, radiusKm: m.radiusKm })),
   ];
+  const detail = createSkyDetail(scene, rigBodies, drift.offset, meter.exposure);
   const bodyByName = Object.fromEntries(rigBodies.map(b => [b.name, b]));
+  bodyByName[ENCKE.name] = detail.comet.body;
   const ray = new Raycaster(), ndc = new Vector2();
   const pick = (x: number, y: number): string | null => {
     ray.setFromCamera(ndc.set(x, y), camera);
-    const hit = ray.intersectObjects([sun.mesh, ...planets.meshes])[0];
+    const meshes = [sun.mesh, ...planets.meshes];
+    if (detail.label.enabled()) meshes.push(detail.comet.nucleus);
+    const hit = ray.intersectObjects(meshes)[0];
     return hit ? hit.object.userData.body as string : null;
   };
   const moonByName = Object.fromEntries(planets.moonBodies.map(m => [m.name, m]));
@@ -104,7 +110,7 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
   });
 
   const labels = createLabels(
-    [{ name: 'Sun', position: sun.mesh.position, radiusKm: SUN.radiusKm, radius: () => sun.mesh.scale.x },
+    [detail.label, { name: 'Sun', position: sun.mesh.position, radiusKm: SUN.radiusKm, radius: () => sun.mesh.scale.x },
       ...planets.list.map(p => ({ name: p.name, dwarf: p.name === 'Pluto', position: p.group.position, radiusKm: p.radiusKm, radius: () => p.mesh.scale.x })),
       ...planets.moonBodies.map(m => ({ name: m.name, parent: m.parent, position: m.world, radiusKm: m.radiusKm, radius: () => m.mesh.scale.x }))],
     name => actions.focus(name),
@@ -114,6 +120,8 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
     if (!body) { rig.release(); return; }
     const view = focusView.get();
     focusView.set(null);
+    // An event can jump to a new epoch and focus before the next frame.
+    if (body === ENCKE) detail.update(sim.get().time);
     rig.focus(bodyByName[body.name], view ? eclipticToScene(view) : undefined);
   });
 
@@ -178,6 +186,7 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
     orbits.group.position.copy(drift.offset);
     planets.update({ T, time, dt, dtDays, speed, sunPos: drift.offset, camera });
     belt.update(time, drift.offset);
+    detail.update(time);
     shadows.update(t.shadows && t.trueScale, drift.offset, shadowBodies);
 
     if (t.drift) {
@@ -191,12 +200,15 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
 
     const body = selected.get();
     if (body) selectedDistance.set(body.isSun ? '0 AU, by definition'
+      : body === ENCKE ? detail.comet.au.toFixed(3) + ' AU'
       : body.parent ? Math.round(moonDistKm(body.name)).toLocaleString('en-US') + ' km'
       : planets.byName[body.name].au.toFixed(3) + ' AU');
 
     if (draw) {
       updateRings(camera, time, speed, dt);
       sky.update(camera);
+      detail.draw(camera, dt, speed);
+      belt.draw(camera, canvas.clientHeight || innerHeight);
       constellations.update(camera);
       labels.update(camera, now);
       stage.render(scene, camera);
