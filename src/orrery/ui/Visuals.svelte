@@ -2,7 +2,9 @@
   import { visuals } from '../visuals';
 
   // Add each option alongside its renderer so every visible switch works.
-  const options: { key: keyof ReturnType<typeof visuals.get>; label: string }[] = [];
+  const options: { key: keyof ReturnType<typeof visuals.get>; label: string }[] = [
+    { key: 'livingEarth', label: 'Living Earth' },
+  ];
 
   let root = $state<HTMLDivElement>();
   let trigger = $state<HTMLButtonElement>();

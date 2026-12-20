@@ -10,6 +10,7 @@ import { SATURN_RINGS, URANUS_RINGS, type RingSystem } from '../data/rings';
 import { AU_KM, bodyPosAU } from '../physics/ephemeris';
 import { orientation } from '../physics/rotation';
 import { createMoonSystem, type MoonBody, type MoonSystem } from './bodies/moons';
+import { setupLivingEarth } from './bodies/earth/living-earth';
 import { basisToScene } from './bodies/orient';
 import { createRings, ringProfileTexture, type RingUniforms, type Rings } from './bodies/rings';
 import { eclipseUniforms, type EclipseUniforms } from './bodies/eclipse';
@@ -152,7 +153,7 @@ export function createPlanets(scene: Scene, exposure: Exposure): Planets {
     return { ...b, light, group, tiltG, mesh, rings, moonSystem: createMoonSystem(b.name, group, sunU, exposure), marker, au: 0, eqKm };
   });
   const byName: Record<string, Planet> = Object.fromEntries(list.map(p => [p.name, p]));
-  setupEarth(scene, byName.Earth, sunU);
+  const updateEarth = setupEarth(scene, byName.Earth, sunU);
 
   const basis = new Matrix4(), normal = new Vector3(), parentAU = new Vector3();
   const moonBodies = list.flatMap(p => p.moonSystem.spheres);
@@ -206,6 +207,7 @@ export function createPlanets(scene: Scene, exposure: Exposure): Planets {
       // outer targets findable while distinguishing them from the inner worlds.
       p.marker.material.opacity = realLight ? fade * Math.min(1, p.light.uSolar.value ** 0.2) : fade;
     }
+    updateEarth(d);
   }
 
   function updateMoonLight(p: Planet, moon: MoonBody, realLight: boolean) {
@@ -285,4 +287,5 @@ function setupEarth(scene: Scene, e: Planet, sun: { value: Vector3 }) {
   const shell = new Mesh(e.mesh.geometry, atmosphereMaterial(sun, e.light, '#6aa6ff', 1.1, 3.2, e.eclipse));
   shell.scale.setScalar(1.03);
   e.mesh.add(shell);
+  return setupLivingEarth(e.mesh, clouds, shell, sun, e.eclipse, e.light);
 }
