@@ -6,7 +6,7 @@
   const options = CHAPTERS.map(c => ({ value: c.id, label: c.label, hint: String(c.key) }));
 </script>
 
-<nav class="chapters" aria-label="Chapters">
+<nav class="chapters" class:orrery={current === 'orrery'} aria-label="Chapters">
   {#each CHAPTERS as c}
     <a href={chapterHref(current, c.id)} class:on={c.id === current} aria-current={c.id === current ? 'page' : undefined}
       title="{c.label} ({c.key})"><span class="n">{c.key}</span>{c.label}</a>
@@ -29,6 +29,8 @@
   a.on { color: var(--accent-hi); background: rgba(94, 200, 255, .16); }
   .n { font: 600 10px/1 var(--mono); color: var(--accent); opacity: .8; }
   .fold { display: none; }
+  /* Keep the time rate buttons visible while the orrery's longer toolbar fits. */
+  @media (max-width: 1580px) { .chapters.orrery { display: none; } .chapters.orrery + .fold { display: inline-block; } }
   @media (max-width: 1400px) { .chapters { display: none; } .fold { display: inline-block; } }
   @media (prefers-reduced-motion: reduce) { a { transition: none; } }
 </style>

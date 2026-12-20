@@ -5,6 +5,7 @@
   import ConsoleBar from '../../ui/common/ConsoleBar.svelte';
   import Segmented from '../../ui/common/Segmented.svelte';
   import type { IconName } from '../../ui/common/Icon.svelte';
+  import Visuals from './Visuals.svelte';
   import { MAGNITUDES, direction, time } from './time';
 
   let { onhelp }: { onhelp: () => void } = $props();
@@ -113,6 +114,7 @@
     {#each VIEW as v}
       <Button icon={v.icon} label={v.label} compact pressed={$toggles[v.key]} onclick={() => actions.toggle(v.key)} />
     {/each}
+    <Visuals />
   </section>
 
   <span class="sep" aria-hidden="true"></span>
