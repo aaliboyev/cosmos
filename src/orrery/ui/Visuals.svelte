@@ -7,6 +7,7 @@
     { key: 'moonSurfaces', label: 'Moon surfaces' },
     { key: 'giantWeather', label: 'Gas giant weather' },
     { key: 'ringDetail', label: 'Saturn ring detail' },
+    { key: 'solarActivity', label: 'Solar activity' },
   ];
 
   let root = $state<HTMLDivElement>();

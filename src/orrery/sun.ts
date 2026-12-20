@@ -10,6 +10,8 @@ import { CAMERA_GLSL, SUN_GAIN, type Exposure } from './real-light';
 import { isTrueScale, trueRadius } from './scale';
 import { basisToScene } from './bodies/orient';
 import { createStarHalo } from '../shared/halo';
+import { createSolarActivity, sunspots } from './solar-activity';
+import { visuals } from './visuals';
 import sunMapUrl from '../assets/planets/sun.webp';
 
 export interface Sun {
@@ -22,7 +24,8 @@ export interface Sun {
 export function createSun(scene: Scene, exposure: Exposure): Sun {
   const map = new TextureLoader().load(sunMapUrl);
   map.colorSpace = SRGBColorSpace;
-  const uniforms = { uExposure: exposure, uMap: { value: map }, uTime: { value: 0 } };
+  const activity = createSolarActivity();
+  const uniforms = { uExposure: exposure, uMap: { value: map }, uTime: { value: 0 }, ...activity.uniforms };
   const mesh = new Mesh(new SphereGeometry(1, 64, 32), new ShaderMaterial({
     uniforms,
     vertexShader: /* glsl */`
@@ -58,6 +61,7 @@ export function createSun(scene: Scene, exposure: Exposure): Sun {
         return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
                    mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
       }
+      ${sunspots}
       void main() {
         #include <logdepthbuf_fragment>
         vec3 base = texture2D(uMap, vUv).rgb;
@@ -68,6 +72,7 @@ export function createSun(scene: Scene, exposure: Exposure): Sun {
         // the map reads orange; the eye sees a near-white disk with a warm limb
         float lum = dot(base, vec3(0.2126, 0.7152, 0.0722));
         vec3 col = vec3(1.0, 0.93, 0.8) * (0.75 + 0.5 * lum) * (0.93 + 0.14 * g) * limb * 1.35;
+        if (uActive) col = photosphere(col, normalize(vP));
         // A resolved photosphere has constant surface brightness with distance.
         if (uExposure > 0.0) col = expose(col * 12.0);
         gl_FragColor = vec4(col, 1.0);
@@ -75,6 +80,7 @@ export function createSun(scene: Scene, exposure: Exposure): Sun {
       }`,
   }));
   mesh.userData.body = SUN.name;
+  mesh.add(activity.corona, activity.plasma);
   scene.add(mesh);
 
   const halo = createStarHalo(scene);
@@ -99,6 +105,7 @@ export function createSun(scene: Scene, exposure: Exposure): Sun {
       const o = orientation('Sun', daysJ2000);
       basisToScene(o, basis);
       mesh.quaternion.setFromRotationMatrix(basis).multiply(spin.setFromAxisAngle(yAxis, o.W));
+      activity.update(visuals.get().solarActivity, daysJ2000);
       if (speed !== 0) uniforms.uTime.value += dt;
     },
   };

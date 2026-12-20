@@ -65,6 +65,11 @@ The solar system in Three.js, positions computed for real time.
 - Partial eclipse shading is deepened so it reads on screen; where it falls
   stays exact. In true scale the Sun's glare keeps a minimum on-screen size,
   as a camera would record it.
+- Optional **Solar activity** is illustrative. The Sun's rotation carries
+  synthetic spot groups and looping prominences beneath a changing corona.
+  Some flares launch an expanding cloud of plasma. These patterns repeat
+  when you revisit a simulated date and don't represent observed solar
+  weather. Try an hour per second to watch an eruption unfold.
 - Ring optical depths are a piecewise approximation of published occultation
   profiles; the fine ringlet texture is procedural.
 - In compressed mode, each moon system keeps true proportions out to three
