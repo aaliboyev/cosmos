@@ -1,7 +1,6 @@
 <script lang="ts">
   import { visuals } from '../visuals';
 
-  // Add each option alongside its renderer so every visible switch works.
   const options: { key: keyof ReturnType<typeof visuals.get>; label: string }[] = [
     { key: 'livingEarth', label: 'Living Earth' },
     { key: 'moonSurfaces', label: 'Moon surfaces' },
@@ -11,20 +10,20 @@
     { key: 'skyDetail', label: 'Comets and deep sky' },
   ];
 
-  let root = $state<HTMLDivElement>();
-  let trigger = $state<HTMLButtonElement>();
+  let root: HTMLDivElement;
+  let trigger: HTMLButtonElement;
   let open = $state(false);
   const active = $derived(options.some(o => $visuals[o.key]));
 
   function dismiss(event: Event) {
-    if (open && !root?.contains(event.target as Node)) open = false;
+    if (open && !root.contains(event.target as Node)) open = false;
   }
 
   function onkey(event: KeyboardEvent) {
     if (event.key === 'Escape' && open) {
       event.stopPropagation();
       open = false;
-      trigger?.focus();
+      trigger.focus();
     } else if (event.key === ' ') {
       // Space activates the focused control without pausing the simulation.
       event.stopPropagation();
@@ -34,30 +33,28 @@
 
 <svelte:window onpointerdown={dismiss} onfocusin={dismiss} />
 
-{#if options.length}
-  <div class="visuals" bind:this={root} role="presentation" onkeydown={onkey}>
-    <button type="button" bind:this={trigger} class:active aria-label="Visuals" title="Visuals"
-      aria-expanded={open} onclick={() => (open = !open)}>
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
-        stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
-        <path d="M2 3h3m3 0h6M2 8h7m3 0h2M2 13h1m3 0h8"/>
-        <circle cx="6.5" cy="3" r="1.5"/><circle cx="10.5" cy="8" r="1.5"/><circle cx="4.5" cy="13" r="1.5"/>
-      </svg>
-    </button>
-    {#if open}
-      <fieldset>
-        <legend>Visuals</legend>
-        {#each options as option}
-          <label>
-            <input type="checkbox" checked={$visuals[option.key]}
-              onchange={e => visuals.update(v => ({ ...v, [option.key]: e.currentTarget.checked }))} />
-            {option.label}
-          </label>
-        {/each}
-      </fieldset>
-    {/if}
-  </div>
-{/if}
+<div class="visuals" bind:this={root} role="presentation" onkeydown={onkey}>
+  <button type="button" bind:this={trigger} class:active aria-label="Visuals" title="Visuals"
+    aria-expanded={open} onclick={() => (open = !open)}>
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+      stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+      <path d="M2 3h3m3 0h6M2 8h7m3 0h2M2 13h1m3 0h8"/>
+      <circle cx="6.5" cy="3" r="1.5"/><circle cx="10.5" cy="8" r="1.5"/><circle cx="4.5" cy="13" r="1.5"/>
+    </svg>
+  </button>
+  {#if open}
+    <fieldset>
+      <legend>Visuals</legend>
+      {#each options as option}
+        <label>
+          <input type="checkbox" checked={$visuals[option.key]}
+            onchange={e => visuals.update(v => ({ ...v, [option.key]: e.currentTarget.checked }))} />
+          {option.label}
+        </label>
+      {/each}
+    </fieldset>
+  {/if}
+</div>
 
 <style>
   .visuals { position: relative; }

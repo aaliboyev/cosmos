@@ -76,6 +76,28 @@ The solar system in Three.js, positions computed for real time.
   planet radii (rings and ring moons line up), then is squeezed
   logarithmically so it fits between planetary orbits.
 
+## Visuals and tours
+
+The solar system opens with the original lighting and all six extra effects
+off. Use the sun beside **True scale** for **Real light**. The two switches
+work independently. The sliders icon at the end of the View controls opens
+**Visuals**. You can combine any of its effects and change them mid-flight.
+
+| Switch | Where to look |
+|---|---|
+| Living Earth | Follow the edge of night for cloud shadows, amber twilight, auroras and lightning. [Weather and seasons](src/orrery/bodies/earth/README.md) follow the simulated clock and are illustrative. |
+| Moon surfaces | Focus Jupiter, then Io or Europa. [18 spacecraft mosaics](src/assets/moons/README.md) cover the major moons, with gaps where imagery is missing. Look for a faint plume at Enceladus's south pole. |
+| Gas giant weather | Zoom in on Jupiter's Great Red Spot or Saturn's north pole. The cloud motion, polar vortices and lightning are procedural. |
+| Saturn ring detail | Fly into the rings at real time or paused. Ice clumps and layer thickness are enlarged for visibility. At faster speeds, the clumps fade into a continuous layer to avoid flicker. |
+| Solar activity | Focus the Sun at 04:48 UTC on 8 January 2000. Run at one hour per second to watch a simulated eruption. |
+| Comets and deep sky | Choose **Events → Encke at perihelion**. See [sky detail](src/orrery/sky/README.md) for the meteor showers, resolved asteroids, zodiacal light and distant galaxies. |
+
+Select **Tour** beside Credits for a 16-second flyby or the 10-stop Grand
+tour. The tour holds the simulation date still and uses your current lighting,
+scale and visual settings. Move or tap to reveal playback controls and optional
+sound. Escape returns to your previous camera and clock. With reduced motion
+enabled, the views stay still and fade between stops.
+
 ## nebula/
 
 The prequel: a 1 M☉ core, 5,000 AU in radius at 7 K, collapsing into a
@@ -164,7 +186,9 @@ SITE_URL=https://example.org/ TAG=v0.1.0 docker buildx bake --push
 ```
 
 `npm run check` type-checks; `npm test` runs the physics tests, which compare
-positions against JPL Horizons.
+positions against JPL Horizons. After the standalone build, run
+`node scripts/check-visuals.js` with Chrome installed to check the visual
+switches, tour and settings restoration offline at both scales and light levels.
 
 ## Controls
 
