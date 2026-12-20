@@ -6,6 +6,7 @@ import {
 } from 'three';
 import { SUN } from '../data/bodies';
 import { orientation } from '../physics/rotation';
+import { CAMERA_GLSL, SUN_GAIN, type Exposure } from './real-light';
 import { isTrueScale, trueRadius } from './scale';
 import { basisToScene } from './bodies/orient';
 import { createStarHalo } from '../shared/halo';
@@ -14,13 +15,14 @@ import sunMapUrl from '../assets/planets/sun.webp';
 export interface Sun {
   mesh: Mesh;
   light: PointLight;
+  setGlare(intensity: number): void;
   update(position: Vector3, dt: number, speed: number, daysJ2000: number): void;
 }
 
-export function createSun(scene: Scene): Sun {
+export function createSun(scene: Scene, exposure: Exposure): Sun {
   const map = new TextureLoader().load(sunMapUrl);
   map.colorSpace = SRGBColorSpace;
-  const uniforms = { uMap: { value: map }, uTime: { value: 0 } };
+  const uniforms = { uExposure: exposure, uMap: { value: map }, uTime: { value: 0 } };
   const mesh = new Mesh(new SphereGeometry(1, 64, 32), new ShaderMaterial({
     uniforms,
     vertexShader: /* glsl */`
@@ -42,6 +44,7 @@ export function createSun(scene: Scene): Sun {
     fragmentShader: /* glsl */`
       #include <common>
       #include <logdepthbuf_pars_fragment>
+      ${CAMERA_GLSL}
       uniform sampler2D uMap;
       uniform float uTime;
       varying vec2 vUv;
@@ -65,6 +68,8 @@ export function createSun(scene: Scene): Sun {
         // the map reads orange; the eye sees a near-white disk with a warm limb
         float lum = dot(base, vec3(0.2126, 0.7152, 0.0722));
         vec3 col = vec3(1.0, 0.93, 0.8) * (0.75 + 0.5 * lum) * (0.93 + 0.14 * g) * limb * 1.35;
+        // A resolved photosphere has constant surface brightness with distance.
+        if (uExposure > 0.0) col = expose(col * 12.0);
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -75,8 +80,8 @@ export function createSun(scene: Scene): Sun {
   const halo = createStarHalo(scene);
   halo.setMinPixels(5);
 
-  // decay 0: the light carries to Neptune undimmed, like the original look
-  const light = new PointLight(0xfff2dd, 2.4 * Math.PI, 0, 0);
+  // Scene distance may be compressed. Real light applies 1/r² at the receiver.
+  const light = new PointLight(0xfff2dd, SUN_GAIN * Math.PI, 0, 0);
   scene.add(light);
 
   const basis = new Matrix4(), spin = new Quaternion(), yAxis = new Vector3(0, 1, 0);
@@ -84,6 +89,7 @@ export function createSun(scene: Scene): Sun {
   return {
     mesh,
     light,
+    setGlare: halo.setIntensity,
     update(position, dt, speed, daysJ2000) {
       const r = isTrueScale() ? trueRadius(SUN.radiusKm) : SUN.visR;
       mesh.scale.setScalar(r);

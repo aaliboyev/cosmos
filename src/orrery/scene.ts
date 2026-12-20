@@ -18,6 +18,7 @@ import { orreryUnits } from './rig-units';
 import { createConstellations } from './sky/constellations';
 import { PAUSED_IDX, SPEEDS, actions, camera as cameraState, focusView, selected, selectedDistance, sim, toggles, type Toggles } from './state';
 import type { Director } from './director';
+import { createLightMeter } from './real-light';
 import { createSun } from './sun';
 import { createTrails } from './trails';
 
@@ -42,13 +43,19 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
   const { renderer, perf } = stage;
 
   // faint neutral fill: night sides read as near-black, not blue-grey
-  scene.add(new AmbientLight(0xffffff, 0.035 * Math.PI));
-  const sky = createSky(scene);
+  const fill = new AmbientLight(0xffffff, 0.035 * Math.PI);
+  scene.add(fill);
+  const meter = createLightMeter();
+  const sky = createSky(scene, { glare: meter.glare });
   const constellations = createConstellations(scene);
-  const sun = createSun(scene);
-  const planets = createPlanets(scene);
+  const sun = createSun(scene, meter.exposure);
+  const planets = createPlanets(scene, meter.exposure);
+  const receivers = [
+    ...planets.list.map(p => ({ position: p.group.position, radius: () => p.mesh.scale.x, light: p.light })),
+    ...planets.moonBodies.map(m => ({ position: m.world, radius: () => m.mesh.scale.x, light: m.light })),
+  ];
   const orbits = createOrbits(scene);
-  const belt = createBelt(scene);
+  const belt = createBelt(scene, meter.exposure);
   const trails = createTrails(scene, () => renderer.getPixelRatio());
   const drift = createDrift();
   const shadows = createShadowCones(scene);
@@ -109,6 +116,7 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
 
   let prevToggles: Toggles | null = null;
   toggles.subscribe(t => {
+    fill.visible = !t.realLight;
     orbits.group.visible = t.orbits;
     belt.setVisible(t.belts);
     constellations.setVisible(t.constellations);
@@ -138,7 +146,8 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
   function frame(now: number, draw = true) {
     if (!capture) requestAnimationFrame(frame);
     perf.begin(now);
-    const dt = Math.min(0.1, (now - last) / 1000);
+    const elapsed = (now - last) / 1000;
+    const dt = Math.min(0.1, elapsed);
     last = now;
     director?.tick(dt);
 
@@ -175,6 +184,7 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
 
     rig.update(dt, sunDelta);
     director?.afterUpdate();
+    sun.setGlare(meter.update(t.realLight, elapsed, camera, sun.mesh.position, sun.mesh.scale.x, receivers));
 
     const body = selected.get();
     if (body) selectedDistance.set(body.isSun ? '0 AU, by definition'

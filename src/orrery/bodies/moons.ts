@@ -9,6 +9,7 @@ import { SPHERE_MOONS, type SphereMoon } from '../../data/satellites';
 import { AU_KM, type Vec3 } from '../../physics/ephemeris';
 import { lunarPosKm } from '../../physics/moon';
 import { moonPosKm, moonsOf, orbitPointKm, type MoonElements } from '../../physics/moons';
+import { CAMERA_GLSL, bodyLight, solarIrradiance, type BodyLight, type Exposure } from '../real-light';
 import { AU_SCENE, eclipticToScene } from '../scale';
 import { eclipseUniforms, type EclipseUniforms } from './eclipse';
 import { atmosphereMaterial, patchSurface } from './surface';
@@ -40,8 +41,9 @@ export interface MoonBody extends SphereMoon {
   offsetKm: Vector3;
   /** true distance from the parent */
   distKm: number;
-  /** Earth's shadow on the Moon */
-  eclipse: EclipseUniforms | null;
+  light: BodyLight;
+  /** Parent shadow in true proportions */
+  eclipse: EclipseUniforms;
   elements: MoonElements | null;   // null: the Moon, which has its own theory
   orbit: LineLoop | null;
   orbitKm: Float32Array | null;
@@ -50,7 +52,7 @@ export interface MoonBody extends SphereMoon {
 export interface MoonSystem {
   parent: string;
   spheres: MoonBody[];
-  update(jd: number, T: number, planetPos: Vector3, parentR: number, parentVisEq: number, trueScale: boolean, showOrbits: boolean): void;
+  update(jd: number, T: number, planetPos: Vector3, parentAU: Vector3, parentR: number, parentVisEq: number, trueScale: boolean, showOrbits: boolean): void;
 }
 
 const kmToScene = AU_SCENE / AU_KM;
@@ -64,7 +66,7 @@ export function systemSpan(parent: string, trueScale: boolean): number {
 let moonMap: Texture | null = null;
 const sphereGeo = new SphereGeometry(1, 40, 20);
 
-export function createMoonSystem(parent: string, group: Group, sun: { value: Vector3 }): MoonSystem {
+export function createMoonSystem(parent: string, group: Group, sun: { value: Vector3 }, exposure: Exposure): MoonSystem {
   const elements = moonsOf(parent);
   moonMap ??= (() => { const t = new TextureLoader().load(moonMapUrl); t.colorSpace = SRGBColorSpace; t.anisotropy = 4; return t; })();
   const layout = LAYOUT[parent];
@@ -77,14 +79,16 @@ export function createMoonSystem(parent: string, group: Group, sun: { value: Vec
       color: info.name === 'Moon' ? new Color(1, 1, 1) : new Color(info.color).multiplyScalar(info.hazy ? 0.45 : 1.25),
     });
     // Earth's shadow grows ~2% from its atmosphere (Danjon); the umbra keeps a dim red
-    const eclipse = info.name === 'Moon' ? eclipseUniforms(PARENT_EQ_KM.Earth * 1.02, new Color(0.16, 0.05, 0.02), 2.5) : null;
-    if (info.hazy) patchSurface(mat, { sun, limb: 0.35 });
-    if (eclipse) patchSurface(mat, { sun, eclipse });
+    const light = bodyLight(exposure);
+    const eclipse = info.name === 'Moon'
+      ? eclipseUniforms(PARENT_EQ_KM.Earth * 1.02, new Color(0.16, 0.05, 0.02), 2.5)
+      : eclipseUniforms(PARENT_EQ_KM[parent], new Color(0), 1);
+    patchSurface(mat, { sun, light, limb: info.hazy ? 0.35 : undefined, eclipse, realEclipseOnly: info.name !== 'Moon' });
     const mesh = new Mesh(sphereGeo, mat);
     mesh.userData.body = info.name;
     group.add(mesh);
     if (info.name === 'Titan') {
-      const haze = new Mesh(sphereGeo, atmosphereMaterial(sun, '#e0a050', 1.1, 2));
+      const haze = new Mesh(sphereGeo, atmosphereMaterial(sun, light, '#e0a050', 1.1, 2, eclipse));
       haze.scale.setScalar(1.08);
       mesh.add(haze);
     }
@@ -105,14 +109,21 @@ export function createMoonSystem(parent: string, group: Group, sun: { value: Vec
       orbit.visible = false;
       group.add(orbit);
     }
-    return { ...info, mesh, world: new Vector3(), offsetKm: new Vector3(), distKm: 0, eclipse, elements: el, orbit, orbitKm };
+    return { ...info, light, mesh, world: new Vector3(), offsetKm: new Vector3(), distKm: 0, eclipse, elements: el, orbit, orbitKm };
   });
 
   const sphereNames = new Set(spheres.map(s => s.name));
   const dotEls = elements.filter(e => !sphereNames.has(e.name));
   const dotGeo = new BufferGeometry();
   dotGeo.setAttribute('position', new BufferAttribute(new Float32Array(Math.max(dotEls.length, 1) * 3), 3));
-  const dots = new Points(dotGeo, new PointsMaterial({ color: 0x9ea3ad, size: 2, sizeAttenuation: false, transparent: true, opacity: 0.8, depthWrite: false }));
+  const colors = new BufferAttribute(new Float32Array(Math.max(dotEls.length, 1) * 3), 3);
+  dotGeo.setAttribute('color', colors);
+  const dots = new Points(dotGeo, new PointsMaterial({ color: 0x9ea3ad, vertexColors: true, size: 2, sizeAttenuation: false, transparent: true, opacity: 0.8, depthWrite: false }));
+  dots.material.onBeforeCompile = shader => {
+    shader.uniforms.uExposure = exposure;
+    shader.fragmentShader = CAMERA_GLSL + shader.fragmentShader.replace('#include <color_fragment>',
+      'if (uExposure > 0.0) diffuseColor.rgb = expose(diffuseColor.rgb * vColor.rgb);');
+  };
   dots.frustumCulled = false;
   dots.visible = dotEls.length > 0;
   group.add(dots);
@@ -132,7 +143,7 @@ export function createMoonSystem(parent: string, group: Group, sun: { value: Vec
     return out.multiplyScalar(d / rKm);
   }
 
-  function update(jd: number, T: number, planetPos: Vector3, parentR: number, parentVisEq: number, trueScale: boolean, showOrbits: boolean) {
+  function update(jd: number, T: number, planetPos: Vector3, parentAU: Vector3, parentR: number, parentVisEq: number, trueScale: boolean, showOrbits: boolean) {
     for (const m of spheres) {
       if (m.elements) moonPosKm(m.elements, jd, km);
       else { const l = lunarPosKm(T); km.x = l.x; km.y = l.y; km.z = l.z; }
@@ -170,9 +181,14 @@ export function createMoonSystem(parent: string, group: Group, sun: { value: Vec
       const arr = dotGeo.attributes.position.array as Float32Array;
       dotEls.forEach((el, i) => {
         moonPosKm(el, jd, km);
+        // Even unresolved moons use their own physical orbit before compression.
+        const au = eclipticToScene(km, v).multiplyScalar(1 / AU_KM).add(parentAU).length();
+        const gain = solarIrradiance(au);
+        colors.setXYZ(i, gain, gain, gain);
         place(km, v, parentR, parentVisEq, trueScale);
         arr[i * 3] = v.x; arr[i * 3 + 1] = v.y; arr[i * 3 + 2] = v.z;
       });
+      colors.needsUpdate = true;
       dotGeo.attributes.position.needsUpdate = true;
     }
   }

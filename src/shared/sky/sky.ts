@@ -3,7 +3,7 @@
    Both are drawn first with depth off, so everything in the system paints over them. */
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, DataTexture, Matrix3, Mesh, PlaneGeometry, Points,
-  RepeatWrapping, ShaderMaterial, SRGBColorSpace, Vector2, type PerspectiveCamera, type Scene,
+  RepeatWrapping, ShaderMaterial, SRGBColorSpace, Vector2, type PerspectiveCamera, type Scene, type Vector4,
 } from 'three';
 import milkyWayUrl from '../../assets/sky/milky_way_galactic_2k.webp';
 import catalog from '../../assets/sky/stars.json';
@@ -19,6 +19,8 @@ export interface SkyOptions {
   panorama?: boolean;
   panoramaGain?: number;
   stars?: boolean;
+  /** Optional pair of glare sources, each a unit direction and a strength. */
+  glare?: [Vector4, Vector4];
 }
 
 const MAP_WIDTH = 2048;   // star-removed glow map width
@@ -56,6 +58,9 @@ void main() {
 }`;
 
 const starVertex = /* glsl */ `
+#ifdef SKY_GLARE
+uniform vec4 uGlare[2];
+#endif
 attribute float aMag;
 attribute vec3 aColor;
 uniform float uPixelRatio;
@@ -69,6 +74,13 @@ void main() {
   gl_PointSize = clamp(2.0 * pow(flux, 0.25), 2.0, 18.0) * uPixelRatio;
   vColor = aColor * clamp(0.35 * pow(flux, 0.3), 0.25, 2.5);
   vHalo = smoothstep(1.5, 400.0, flux);
+  #ifdef SKY_GLARE
+    // Scatter hides the faint end of the catalogue first.
+    for (int i = 0; i < 2; i++) {
+      float glare = uGlare[i].w * smoothstep(0.78, 1.0, dot(position, uGlare[i].xyz));
+      vColor *= exp2(-glare * mix(0.8, 6.5, smoothstep(0.0, 5.8, aMag)));
+    }
+  #endif
 }`;
 
 const starFragment = /* glsl */ `
@@ -178,9 +190,10 @@ export function createSky(scene: Scene, opts: SkyOptions = {}): Sky {
   geo.setAttribute('position', new BufferAttribute(pos, 3));
   geo.setAttribute('aColor', new BufferAttribute(col, 3));
   geo.setAttribute('aMag', new BufferAttribute(mag, 1));
-  const starUniforms = { uPixelRatio: { value: 1 } };
+  const starUniforms = { uPixelRatio: { value: 1 }, uGlare: { value: opts.glare } };
   // opaque pass + additive blend: stays ahead of planets in draw order
   const stars = new Points(geo, new ShaderMaterial({
+    defines: opts.glare ? { SKY_GLARE: 1 } : {},
     uniforms: starUniforms, vertexShader: starVertex, fragmentShader: starFragment,
     depthTest: false, depthWrite: false, blending: AdditiveBlending,
   }));

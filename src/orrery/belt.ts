@@ -3,6 +3,7 @@
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, Points, ShaderMaterial, SRGBColorSpace, Vector3, type Scene } from 'three';
 import { Group, generatePopulation } from '../physics/belt';
 import { julianDate } from '../physics/time';
+import { CAMERA_GLSL, type Exposure } from './real-light';
 import { AU_SCENE, DIST_POW, isTrueScale } from './scale';
 
 export interface Belt {
@@ -34,6 +35,7 @@ uniform vec3 uSun;
 uniform float uPxPerRad;    // viewport pixels per radian
 uniform float uPixelRatio;
 uniform float uWorldSize;
+uniform float uExposure;
 varying vec3 vColor;
 varying float vFade;
 
@@ -66,12 +68,13 @@ void main() {
   // phase: bodies seen sunlit are brighter than those seen backlit
   float phase = dot(normalize(uSun - p), normalize(cameraPosition - p));
   vFade = mix(0.55, 1.0, 0.5 + 0.5 * phase) * clamp(0.6 + 0.2 * aSize, 0.6, 1.2) * density;
-  vColor = aTint;
+  vColor = uExposure > 0.0 ? aTint / (r * r) : aTint;
 }`;
 
 const fragmentShader = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_fragment>
+${CAMERA_GLSL}
 uniform float uGain;
 varying vec3 vColor;
 varying float vFade;
@@ -82,10 +85,11 @@ void main() {
   if (r2 > 1.0) discard;
   float a = exp(-r2 * 3.0);
   gl_FragColor = vec4(vColor * vFade * uGain * a, 1.0);
+  if (uExposure > 0.0) gl_FragColor.rgb = expose(gl_FragColor.rgb);
   #include <colorspace_fragment>
 }`;
 
-export function createBelt(scene: Scene): Belt {
+export function createBelt(scene: Scene, exposure: Exposure): Belt {
   const pop = generatePopulation();
   const geo = new BufferGeometry();
   geo.setAttribute('position', new BufferAttribute(pop.aei, 3));
@@ -109,6 +113,7 @@ export function createBelt(scene: Scene): Belt {
     uPixelRatio: { value: 1 },
     uWorldSize: { value: 0.07 },
     uGain: { value: 0.7 },
+    uExposure: exposure,
   };
   const points = new Points(geo, new ShaderMaterial({
     uniforms, vertexShader, fragmentShader,

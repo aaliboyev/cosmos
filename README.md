@@ -40,6 +40,17 @@ The solar system in Three.js, positions computed for real time.
 - Default view compresses distances (`AU^0.62`) and exaggerates radii so the
   system fits on a screen. The **true scale** toggle switches to linear AU and
   real radii — the humbling mode.
+- **Real light** (the sun next to **True scale**) is off by default. At either
+  scale, direct sunlight follows `1/r²` using the current heliocentric distance
+  in AU, including moon offsets. At their orbital semimajor axes, Earth,
+  Jupiter and Neptune receive about 1, 0.037 and 0.0011 times the sunlight at
+  1 AU. Galactic drift has no effect on these values.
+  The camera gradually compensates for 62% of the difference in stops, up to
+  6.5 stops of gain. It lifts faint detail and rolls off highlights per layer.
+  Screen brightness also depends on the surface maps and viewing phase.
+  Planetshine (including Earthshine) uses approximate albedos and a Lambert
+  phase law. Glare and the dimming of faint stars follow the displayed disks,
+  so an intervening world can hide the glare even in compressed mode.
 - The small-body population is synthetic: ~43,000 bodies drawn from the
   observed distributions of a, e, i, not a catalog. Resonant groups are locked
   to Jupiter's or Neptune's mean motion; their libration is not simulated.

@@ -10,12 +10,14 @@
 
   let { onhelp }: { onhelp: () => void } = $props();
 
-  const VIEW: { key: keyof Toggles; label: string; icon: IconName }[] = [
+  const VIEW: { key: keyof Toggles; label: string; title?: string; icon: IconName }[] = [
     { key: 'orbits', label: 'Orbits', icon: 'orbits' },
     { key: 'labels', label: 'Labels', icon: 'labels' },
     { key: 'belts', label: 'Asteroid & Kuiper belts', icon: 'belts' },
     { key: 'constellations', label: 'Constellations', icon: 'constellations' },
     { key: 'trueScale', label: 'True scale', icon: 'trueScale' },
+    { key: 'realLight', label: 'Real light', icon: 'realLight',
+      title: 'Real light · Sunlight falls as 1/r² with distance in AU at either scale. Camera exposure partially adapts.' },
     { key: 'shadows', label: 'Shadow cones (true scale)', icon: 'shadows' },
     { key: 'drift', label: 'Galactic drift ÷8', icon: 'drift' },
   ];
@@ -112,7 +114,7 @@
 
   <section aria-label="View">
     {#each VIEW as v}
-      <Button icon={v.icon} label={v.label} compact pressed={$toggles[v.key]} onclick={() => actions.toggle(v.key)} />
+      <Button icon={v.icon} label={v.label} title={v.title} compact pressed={$toggles[v.key]} onclick={() => actions.toggle(v.key)} />
     {/each}
     <Visuals />
   </section>

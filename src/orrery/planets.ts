@@ -14,6 +14,7 @@ import { basisToScene } from './bodies/orient';
 import { createRings, ringProfileTexture, type RingUniforms, type Rings } from './bodies/rings';
 import { eclipseUniforms, type EclipseUniforms } from './bodies/eclipse';
 import { atmosphereMaterial, patchSurface } from './bodies/surface';
+import { SUN_GAIN, bodyLight, reflectedFraction, updateSunlight, type BodyLight, type Exposure } from './real-light';
 import { distScene, eclipticToScene, isTrueScale, trueRadius } from './scale';
 import { selected, toggles } from './state';
 import { markerTex } from './textures';
@@ -65,6 +66,7 @@ export interface Planet extends PlanetInfo {
   rings: Rings | null;
   moonSystem: MoonSystem;
   marker: Sprite;
+  light: BodyLight;
   au: number;        // current heliocentric distance
   eqKm: number;      // equatorial radius
   clouds?: Mesh;
@@ -99,13 +101,14 @@ function colorMap(url: string): Texture {
   return t;
 }
 
-export function createPlanets(scene: Scene): Planets {
+export function createPlanets(scene: Scene, exposure: Exposure): Planets {
   const sunWorld = new Vector3();
   const sunU = { value: sunWorld };
   const sphere = new SphereGeometry(1, 96, 48);
 
   const list: Planet[] = BODIES.map(b => {
     const look = LOOKS[b.name];
+    const light = bodyLight(exposure);
     const group = new Group();
     const tiltG = new Group();
     const isEarth = b.name === 'Earth';
@@ -121,6 +124,7 @@ export function createPlanets(scene: Scene): Planets {
     let rings: Rings | null = null;
     if (look.rings) {
       const uniforms: RingUniforms = {
+        ...light,
         uProfile: { value: ringProfileTexture(look.rings) },
         uSun: sunU,
         uCenter: { value: group.position },
@@ -132,9 +136,9 @@ export function createPlanets(scene: Scene): Planets {
       rings = createRings(look.rings, uniforms);
       tiltG.add(rings.mesh);
     }
-    if (!isEarth) patchSurface(mat, { sun: sunU, limb: look.limb, rings: rings?.uniforms });
+    if (!isEarth) patchSurface(mat, { sun: sunU, light, limb: look.limb, rings: rings?.uniforms });
     if (look.rim) {
-      const shell = new Mesh(sphere, atmosphereMaterial(sunU, ...look.rim));
+      const shell = new Mesh(sphere, atmosphereMaterial(sunU, light, ...look.rim));
       shell.scale.setScalar(look.rings || look.limb ? 1.012 : 1.025);
       mesh.add(shell);
     }
@@ -145,12 +149,12 @@ export function createPlanets(scene: Scene): Planets {
     group.add(marker);
 
     const eqKm = b.radiusKm / Math.cbrt(1 - b.flattening);
-    return { ...b, group, tiltG, mesh, rings, moonSystem: createMoonSystem(b.name, group, sunU), marker, au: 0, eqKm };
+    return { ...b, light, group, tiltG, mesh, rings, moonSystem: createMoonSystem(b.name, group, sunU, exposure), marker, au: 0, eqKm };
   });
   const byName: Record<string, Planet> = Object.fromEntries(list.map(p => [p.name, p]));
   setupEarth(scene, byName.Earth, sunU);
 
-  const basis = new Matrix4(), normal = new Vector3(), toSun = new Vector3(), toMoon = new Vector3();
+  const basis = new Matrix4(), normal = new Vector3(), parentAU = new Vector3();
   const moonBodies = list.flatMap(p => p.moonSystem.spheres);
 
   function update({ T, time, dt, speed, sunPos, camera }: FrameContext) {
@@ -159,13 +163,15 @@ export function createPlanets(scene: Scene): Planets {
     const jd = d + 2451545.0;
     sunWorld.copy(sunPos);
     const sel = selected.get();
-    const orbitsOn = toggles.get().orbits;
+    const { orbits: orbitsOn, realLight } = toggles.get();
     const pxPerUnit = innerHeight / 2 / Math.tan((camera.fov * Math.PI) / 360);
 
     for (const p of list) {
       const pos = bodyPosAU(p.name, T);
       p.au = Math.hypot(pos.x, pos.y, pos.z);
-      eclipticToScene(pos, p.group.position).normalize().multiplyScalar(distScene(p.au)).add(sunPos);
+      eclipticToScene(pos, parentAU);
+      updateSunlight(p.light, parentAU);
+      p.group.position.copy(parentAU).normalize().multiplyScalar(distScene(p.au)).add(sunPos);
 
       const eq = (trueScale ? trueRadius(p.radiusKm) : p.visR) / Math.cbrt(1 - p.flattening);
       p.mesh.scale.set(eq, eq * (1 - p.flattening), eq);
@@ -185,46 +191,56 @@ export function createPlanets(scene: Scene): Planets {
       }
 
       const showMoonOrbits = orbitsOn && !!sel && (sel.name === p.name || sel.parent === p.name);
-      p.moonSystem.update(jd, T, p.group.position, p.eqKm, eq, trueScale, showMoonOrbits);
+      p.moonSystem.update(jd, T, p.group.position, parentAU, p.eqKm, eq, trueScale, showMoonOrbits);
 
-      if (p.moonLight) {
-        // moonlight on the night side: magnitude exaggerated, follows the real phase
-        const moon = p.moonSystem.spheres[0];
-        toSun.copy(sunPos).sub(p.group.position).normalize();
-        const cosE = toMoon.copy(moon.mesh.position).normalize().dot(toSun);
-        p.moonLight.position.copy(moon.world);
-        p.moonLight.intensity = 0.35 * Math.PI * (1 - cosE) / 2;
+      for (const moon of p.moonSystem.spheres) {
+        if (!realLight && moon.name !== 'Moon') continue;
+        updateMoonLight(p, moon, realLight);
       }
-      if (p.eclipse) updateEclipses(p, pos, eq);
 
       // true-scale marker: a dot while the planet is sub-pixel, gone once it resolves
       const px = eq / Math.max(camera.position.distanceTo(p.group.position), 1e-9) * pxPerUnit;
       const fade = Math.min(1, Math.max(0, (4 - px) / 2.5));
       p.marker.visible = trueScale && fade > 0;
-      p.marker.material.opacity = fade;
+      // Unresolved disks are navigation aids. Compress the flux range to keep
+      // outer targets findable while distinguishing them from the inner worlds.
+      p.marker.material.opacity = realLight ? fade * Math.min(1, p.light.uSolar.value ** 0.2) : fade;
     }
   }
 
-  const sunKm = new Vector3();
-  // true geometry in 1000 km: Sun from Earth, Moon from Earth
-  function updateEclipses(earth: Planet, earthAU: { x: number; y: number; z: number }, earthR: number) {
-    const moon = earth.moonSystem.spheres[0];
-    eclipticToScene(earthAU, sunKm).multiplyScalar(-AU_KM / 1000);
-    const toMoon = moon.offsetKm;
+  function updateMoonLight(p: Planet, moon: MoonBody, realLight: boolean) {
+    updateSunlight(moon.light, parentAU, moon.offsetKm);
+    const toParent = moon.light.uBounceDir.value.copy(moon.offsetKm).normalize().negate();
+    const cosPhase = -toParent.dot(p.light.uToSun.value);
+    const reflected = p.light.uSolar.value * reflectedFraction(p.name, p.radiusKm, moon.distKm, cosPhase);
+    // Approximate disk colour at full phase.
+    const tint = moon.light.uBounce.value;
+    if (p.name === 'Earth') tint.set(0.60, 0.78, 1);
+    else tint.set(1, 0.94, 0.84);
+    tint.multiplyScalar(SUN_GAIN * reflected);
 
-    const onMoon = moon.eclipse!;
+    // True shadow geometry in 1000 km, independent of the layout.
+    const onMoon = moon.eclipse;
     onMoon.uEclCenter.value.copy(moon.world);
     onMoon.uEclR.value = moon.mesh.scale.x;
-    onMoon.uEclRecv.value.copy(toMoon).multiplyScalar(1 / 1000);
+    onMoon.uEclRecv.value.copy(moon.offsetKm).multiplyScalar(1 / 1000);
     onMoon.uEclRecvR.value = moon.radiusKm / 1000;
-    onMoon.uEclSun.value.copy(sunKm);
+    onMoon.uEclSun.value.copy(parentAU).multiplyScalar(-AU_KM / 1000);
 
-    const onEarth = earth.eclipse!;
-    onEarth.uEclCenter.value.copy(earth.group.position);
-    onEarth.uEclR.value = earthR;
-    onEarth.uEclRecv.value.copy(toMoon).multiplyScalar(-1 / 1000);
-    onEarth.uEclRecvR.value = earth.eqKm / 1000;
-    onEarth.uEclSun.value.copy(sunKm).addScaledVector(toMoon, -1 / 1000);
+    if (!p.moonLight || !p.eclipse) return;
+    // Replace the original exaggerated point light with a local contribution on Earth alone.
+    p.moonLight.position.copy(moon.world);
+    p.moonLight.intensity = realLight ? 0 : 0.35 * Math.PI * (1 - cosPhase) / 2;
+    p.light.uBounceDir.value.copy(toParent).negate();
+    const moonshine = moon.light.uSolar.value * reflectedFraction('Moon', moon.radiusKm, moon.distKm, toParent.dot(moon.light.uToSun.value));
+    p.light.uBounce.value.set(0.86, 0.92, 1).multiplyScalar(SUN_GAIN * moonshine);
+
+    const onEarth = p.eclipse;
+    onEarth.uEclCenter.value.copy(p.group.position);
+    onEarth.uEclR.value = p.mesh.scale.x;
+    onEarth.uEclRecv.value.copy(moon.offsetKm).multiplyScalar(-1 / 1000);
+    onEarth.uEclRecvR.value = p.eqKm / 1000;
+    onEarth.uEclSun.value.copy(onMoon.uEclSun.value).addScaledVector(moon.offsetKm, -1 / 1000);
   }
 
   return { list, byName, meshes: [...list.map(p => p.mesh), ...moonBodies.map(m => m.mesh)], moonBodies, update };
@@ -235,7 +251,7 @@ function setupEarth(scene: Scene, e: Planet, sun: { value: Vector3 }) {
   const mat = e.mesh.material as MeshPhongMaterial;
   const night = colorMap(earthNightUrl);
   e.eclipse = eclipseUniforms(1737.4, new Color(0, 0, 0), 1, 0.75);
-  patchSurface(mat, { sun, night: { map: night, gain: 1.6 }, eclipse: e.eclipse });
+  patchSurface(mat, { sun, light: e.light, night: { map: night, gain: 1.6 }, eclipse: e.eclipse });
 
   const img = new Image();
   img.onload = () => {
@@ -263,10 +279,10 @@ function setupEarth(scene: Scene, e: Planet, sun: { value: Vector3 }) {
 
   const clouds = new Mesh(new SphereGeometry(1.008, 96, 48),
     new MeshLambertMaterial({ map: colorMap(earthCloudsUrl), transparent: true, opacity: 0.55, depthWrite: false }));
-  patchSurface(clouds.material, { sun, eclipse: e.eclipse });
+  patchSurface(clouds.material, { sun, light: e.light, eclipse: e.eclipse });
   e.mesh.add(clouds);
   e.clouds = clouds;
-  const shell = new Mesh(e.mesh.geometry, atmosphereMaterial(sun, '#6aa6ff', 1.1, 3.2));
+  const shell = new Mesh(e.mesh.geometry, atmosphereMaterial(sun, e.light, '#6aa6ff', 1.1, 3.2, e.eclipse));
   shell.scale.setScalar(1.03);
   e.mesh.add(shell);
 }

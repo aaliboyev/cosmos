@@ -24,11 +24,11 @@ export const SPEEDS: readonly { label: string; mult: number }[] = [
 export const PAUSED_IDX = 2;
 export const REAL_IDX = 3;
 
-export interface Toggles { orbits: boolean; labels: boolean; trueScale: boolean; drift: boolean; belts: boolean; constellations: boolean; shadows: boolean }
+export interface Toggles { orbits: boolean; labels: boolean; trueScale: boolean; realLight: boolean; drift: boolean; belts: boolean; constellations: boolean; shadows: boolean }
 export type { CameraMode } from '../shared/camera';
 
 export const sim = store({ time: Date.now(), speedIdx: REAL_IDX });
-export const toggles = store<Toggles>({ orbits: true, labels: true, trueScale: false, drift: false, belts: true, constellations: false, shadows: false });
+export const toggles = store<Toggles>({ orbits: true, labels: true, trueScale: false, realLight: false, drift: false, belts: true, constellations: false, shadows: false });
 export const selected = store<BodyInfo | null>(null);
 export const selectedDistance = store('—');
 export const activeEvent = store<SkyEvent | null>(null);

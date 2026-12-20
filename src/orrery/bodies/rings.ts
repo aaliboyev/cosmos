@@ -6,6 +6,7 @@ import {
   ClampToEdgeWrapping, DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, Mesh, RGBAFormat, RingGeometry, ShaderMaterial,
   UnsignedByteType, Vector3, type Color,
 } from 'three';
+import { CAMERA_GLSL, type BodyLight } from '../real-light';
 import type { RingSystem } from '../../data/rings';
 
 const PROFILE_W = 4096;
@@ -41,7 +42,7 @@ export function ringProfileTexture(sys: RingSystem): DataTexture {
   return tex;
 }
 
-export interface RingUniforms {
+export interface RingUniforms extends BodyLight {
   uProfile: { value: DataTexture };
   uSun: { value: Vector3 };        // world position of the Sun
   uCenter: { value: Vector3 };     // world position of the planet
@@ -82,6 +83,9 @@ export function createRings(sys: RingSystem, uniforms: RingUniforms): Rings {
     fragmentShader: /* glsl */`
       #include <common>
       #include <logdepthbuf_pars_fragment>
+      ${CAMERA_GLSL}
+      uniform float uSolar;
+      uniform vec3 uToSun;
       uniform sampler2D uProfile;
       uniform vec3 uSun, uCenter, uNormal, uTint;
       uniform float uInner, uOuter, uPlanetR, uGain;
@@ -95,7 +99,7 @@ export function createRings(sys: RingSystem, uniforms: RingUniforms): Rings {
         vec4 prof = texture2D(uProfile, vec2(s, 0.5));
         float T0 = max(prof.g, 1e-4);
         vec3 V = normalize(cameraPosition - vWPos);
-        vec3 L = normalize(uSun - vWPos);
+        vec3 L = uExposure > 0.0 ? uToSun : normalize(uSun - vWPos);
         float muV = max(abs(dot(V, uNormal)), 0.015);
         float muS = max(abs(dot(L, uNormal)), 0.002);
         float alpha = 1.0 - pow(T0, 1.0 / muV);
@@ -114,8 +118,12 @@ export function createRings(sys: RingSystem, uniforms: RingUniforms): Rings {
         float along = dot(rel, L);
         float miss = sqrt(max(dot(rel, rel) - along * along, 0.0));
         float shadow = along < 0.0 ? smoothstep(0.97, 1.02, miss / uPlanetR) : 1.0;
-        vec3 col = uTint * lit * shadow * uGain + uTint * 0.012;
-        gl_FragColor = vec4(col, alpha);
+        vec3 col = uTint * lit * shadow * uGain;
+        gl_FragColor = vec4(col + uTint * 0.012, alpha);
+        if (uExposure > 0.0) {
+          gl_FragColor.rgb = expose(col * uSolar);
+          #include <colorspace_fragment>
+        }
       }`,
   });
   return { mesh: new Mesh(geo, mat), uniforms, sys };
