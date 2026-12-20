@@ -11,6 +11,8 @@
   import Console from './Console.svelte';
   import EventPanel from './EventPanel.svelte';
   import TargetPanel from './TargetPanel.svelte';
+  import Tour from './Tour.svelte';
+  import { tour } from '../tour/playback';
   import { SPEEDS, actions, cameraMode, flight, sim } from '../state';
   import { time } from './time';
 
@@ -52,18 +54,23 @@
 
 <svelte:window {onkeydown} />
 
-<Cockpit reticle={$cameraMode === 'free'} />
-<Brand sub="SOL SYSTEM" status={SPEEDS[$sim.speedIdx].label} warn={SPEEDS[$sim.speedIdx].mult < 0} />
-<Credits />
-<Instruments {rows} throttle={$flight.throttle} onthrottle={actions.setThrottle} />
-<div class="rail">
-  <TargetPanel />
-  <EventPanel />
-</div>
-<Console onhelp={() => (help = true)} />
-{#if help}
-  <Help controls={CONTROLS} credit="Planet positions: Keplerian elements, J2000 + rates." onclose={() => (help = false)} />
+{#if !(import.meta.env.DEV && new URLSearchParams(location.search).has('demo'))}
+  <Tour />
 {/if}
+<div hidden={!!$tour}>
+  <Cockpit reticle={$cameraMode === 'free'} />
+  <Brand sub="SOL SYSTEM" status={SPEEDS[$sim.speedIdx].label} warn={SPEEDS[$sim.speedIdx].mult < 0} />
+  <Credits />
+  <Instruments {rows} throttle={$flight.throttle} onthrottle={actions.setThrottle} />
+  <div class="rail">
+    <TargetPanel />
+    <EventPanel />
+  </div>
+  <Console onhelp={() => (help = true)} />
+  {#if help}
+    <Help controls={CONTROLS} credit="Planet positions: Keplerian elements, J2000 + rates." onclose={() => (help = false)} />
+  {/if}
+</div>
 
 <style>
   /* right column: target card, then the event write-up taking what height is left */

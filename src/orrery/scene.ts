@@ -24,6 +24,8 @@ import type { Director } from './director';
 import { createLightMeter } from './real-light';
 import { createSun } from './sun';
 import { createTrails } from './trails';
+import { createTourCamera } from './tour/camera';
+import { advanceTour } from './tour/playback';
 
 /** What a fly-to fits on screen, beyond the planet itself. */
 const FRAME_EXTENT: Record<string, (p: Planet) => number> = {
@@ -90,6 +92,8 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
   const detail = createSkyDetail(scene, rigBodies, drift.offset, meter.exposure);
   const bodyByName = Object.fromEntries(rigBodies.map(b => [b.name, b]));
   bodyByName[ENCKE.name] = detail.comet.body;
+  const tourCamera = createTourCamera(bodyByName);
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const ray = new Raycaster(), ndc = new Vector2();
   const pick = (x: number, y: number): string | null => {
     ray.setFromCamera(ndc.set(x, y), camera);
@@ -152,6 +156,7 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
   const scripted = import.meta.env.DEV && params.has('demo');
   const capture = scripted && params.has('capture');
   let director: Director | null = null;
+  let touring = false;
 
   /** `draw` false advances everything but skips drawing: a capture chunk catching up to its start. */
   function frame(now: number, draw = true) {
@@ -161,6 +166,11 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
     const dt = Math.min(0.1, elapsed);
     last = now;
     director?.tick(dt);
+    const shot = advanceTour(dt);
+    if (touring !== !!shot) {
+      touring = !!shot;
+      trails.setBrightness(touring ? 0 : 1);
+    }
 
     const s = sim.get();
     // a date jump (picker, Now): trails would streak across it, orbits were built for another epoch
@@ -168,9 +178,9 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
       trails.clear();
       orbits.rebuild(centuries(s.time));
     }
-    const speed = director?.rate() ?? SPEEDS[s.speedIdx].mult;
+    const speed = shot ? 0 : director?.rate() ?? SPEEDS[s.speedIdx].mult;
     const time = s.time + dt * speed * 1000;
-    sim.set({ ...s, time });
+    if (!shot) sim.set({ ...s, time });
     lastSimTime = time;
     const dtDays = dt * speed / 86400;
     const T = centuries(time);
@@ -184,19 +194,20 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
     }
     sun.update(drift.offset, dt, speed, (time - Date.UTC(2000, 0, 1, 12)) / 86400000);
     orbits.group.position.copy(drift.offset);
-    planets.update({ T, time, dt, dtDays, speed, sunPos: drift.offset, camera });
+    planets.update({ T, time, dt, dtDays, speed, sunPos: drift.offset });
     belt.update(time, drift.offset);
     detail.update(time);
     shadows.update(t.shadows && t.trueScale, drift.offset, shadowBodies);
 
-    if (t.drift) {
+    if (t.drift && !shot) {
       trails.push('Sun', 0xffc46b, 3, drift.offset);
       planets.list.forEach(p => trails.push(p.name, TRAIL_COLORS[p.name] ?? 0x8090c0, 1.6, p.group.position));
     }
 
-    rig.update(dt, sunDelta);
+    if (!shot) rig.update(dt, sunDelta);
     director?.afterUpdate();
-    sun.setGlare(meter.update(t.realLight, elapsed, camera, sun.mesh.position, sun.mesh.scale.x, receivers));
+    const view = shot ? tourCamera(camera, shot, reducedMotion.matches) : camera;
+    sun.setGlare(meter.update(t.realLight, elapsed, view, sun.mesh.position, sun.mesh.scale.x, receivers));
 
     const body = selected.get();
     if (body) selectedDistance.set(body.isSun ? '0 AU, by definition'
@@ -205,19 +216,20 @@ export function startOrrery(canvas: HTMLCanvasElement): void {
       : planets.byName[body.name].au.toFixed(3) + ' AU');
 
     if (draw) {
-      updateRings(camera, time, speed, dt);
-      sky.update(camera);
-      detail.draw(camera, dt, speed);
-      belt.draw(camera, canvas.clientHeight || innerHeight);
-      constellations.update(camera);
-      labels.update(camera, now);
-      stage.render(scene, camera);
+      planets.updateView(view, time, touring);
+      updateRings(view, time, speed, dt);
+      sky.update(view);
+      detail.draw(view, dt, speed);
+      belt.draw(view, canvas.clientHeight || innerHeight);
+      constellations.update(view);
+      labels.update(view, now);
+      stage.render(scene, view);
     }
     perf.end();
   }
 
   orbits.rebuild(centuries(sim.get().time));
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) actions.setSpeed(PAUSED_IDX);
+  if (reducedMotion.matches) actions.setSpeed(PAUSED_IDX);
   if (scripted) {
     void import('./director')
       .then(m => m.startDirector({ rig, camera, bodies: rigBodies, trails, step: (dt, draw) => frame(last + dt * 1000, draw) }))

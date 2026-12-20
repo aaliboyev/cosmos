@@ -85,7 +85,6 @@ export interface FrameContext {
   dtDays: number;     // sim days since last frame
   speed: number;      // sim seconds per real second
   sunPos: Vector3;    // scene position of the Sun
-  camera: PerspectiveCamera;
 }
 
 export interface Planets {
@@ -94,6 +93,7 @@ export interface Planets {
   meshes: Mesh[];
   moonBodies: MoonBody[];
   update(ctx: FrameContext): void;
+  updateView(camera: PerspectiveCamera, time: number, touring: boolean): void;
 }
 
 const loader = new TextureLoader();
@@ -161,14 +161,13 @@ export function createPlanets(scene: Scene, exposure: Exposure): Planets {
   const basis = new Matrix4(), normal = new Vector3(), parentAU = new Vector3();
   const moonBodies = list.flatMap(p => p.moonSystem.spheres);
 
-  function update({ T, time, dt, speed, sunPos, camera }: FrameContext) {
+  function update({ T, time, dt, speed, sunPos }: FrameContext) {
     const trueScale = isTrueScale();
     const d = (time - J2000_MS) / 86400000;
     const jd = d + 2451545.0;
     sunWorld.copy(sunPos);
     const sel = selected.get();
     const { orbits: orbitsOn, realLight } = toggles.get();
-    const pxPerUnit = innerHeight / 2 / Math.tan((camera.fov * Math.PI) / 360);
 
     for (const p of list) {
       const pos = bodyPosAU(p.name, T);
@@ -201,17 +200,25 @@ export function createPlanets(scene: Scene, exposure: Exposure): Planets {
         if (!realLight && moon.name !== 'Moon') continue;
         updateMoonLight(p, moon, realLight);
       }
+    }
+    updateEarth(d);
+  }
 
+  // Measure projected sizes after the manual, scripted or tour camera has moved.
+  function updateView(camera: PerspectiveCamera, time: number, touring: boolean) {
+    const { trueScale, realLight } = toggles.get();
+    const pxPerUnit = innerHeight / 2 / Math.tan((camera.fov * Math.PI) / 360);
+    const d = (time - J2000_MS) / 86400000;
+    for (const p of list) {
       // true-scale marker: a dot while the planet is sub-pixel, gone once it resolves
-      const px = eq / Math.max(camera.position.distanceTo(p.group.position), 1e-9) * pxPerUnit;
+      const px = p.mesh.scale.x / Math.max(camera.position.distanceTo(p.group.position), 1e-9) * pxPerUnit;
       p.weather?.(d, px);
       const fade = Math.min(1, Math.max(0, (4 - px) / 2.5));
-      p.marker.visible = trueScale && fade > 0;
+      p.marker.visible = !touring && trueScale && fade > 0;
       // Unresolved disks are navigation aids. Compress the flux range to keep
       // outer targets findable while distinguishing them from the inner worlds.
       p.marker.material.opacity = realLight ? fade * Math.min(1, p.light.uSolar.value ** 0.2) : fade;
     }
-    updateEarth(d);
   }
 
   function updateMoonLight(p: Planet, moon: MoonBody, realLight: boolean) {
@@ -249,7 +256,7 @@ export function createPlanets(scene: Scene, exposure: Exposure): Planets {
     onEarth.uEclSun.value.copy(onMoon.uEclSun.value).addScaledVector(moon.offsetKm, -1 / 1000);
   }
 
-  return { list, byName, meshes: [...list.map(p => p.mesh), ...moonBodies.map(m => m.mesh)], moonBodies, update };
+  return { list, byName, meshes: [...list.map(p => p.mesh), ...moonBodies.map(m => m.mesh)], moonBodies, update, updateView };
 }
 
 // NASA Blue Marble color (Tashkent marked) + relief + ocean shine + clouds + city lights
